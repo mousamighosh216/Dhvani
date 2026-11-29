@@ -39,25 +39,16 @@ export function AddSong({ onAdded }) {
 }
 
 export default function Library() {
-  const { user, stats, refreshMe } = useAuth()
+  const { stats } = useAuth()
   const { reload } = useLibrary()
   const [hist, setHist] = useState(null)
   const [uploads, setUploads] = useState(null)
-  const [removalRequests, setRemovalRequests] = useState(null)
   const [uploadErr, setUploadErr] = useState('')
-  const [adminErr, setAdminErr] = useState('')
-  const [busyUpload, setBusyUpload] = useState(null)
-  const [busyReview, setBusyReview] = useState(null)
 
   const loadUploads = useCallback(async () => {
     try { setUploads(await api.getUserUploads()); setUploadErr('') }
     catch (e) { setUploadErr(e.message) }
   }, [])
-  const loadRemovalRequests = useCallback(async () => {
-    if (!user.is_admin) return
-    try { setRemovalRequests(await api.getRemovalRequests()); setAdminErr('') }
-    catch (e) { setAdminErr(e.message) }
-  }, [user.is_admin])
   const loadHistory = useCallback(async () => {
     try { setHist(await api.getHistory(200)) }
     catch { setHist([]) }
@@ -66,8 +57,7 @@ export default function Library() {
     loadHistory()
     reload().catch(() => {})
     loadUploads()
-    loadRemovalRequests()
-  }, [loadHistory, reload, loadUploads, loadRemovalRequests])
+  }, [loadHistory, reload, loadUploads])
 
   const recent = useMemo(() => {
     const m = new Map()
@@ -79,25 +69,6 @@ export default function Library() {
   }, [hist])
 
   const cards = [['❤️', stats?.saved ?? 0, 'Songs saved'], ['🎵', stats?.identifications ?? 0, 'Tracks identified'], ['💿', stats?.unique_songs ?? 0, 'Unique songs']]
-
-  async function requestRemoval(songId) {
-    setBusyUpload(songId); setUploadErr('')
-    try {
-      await api.requestSongRemoval(songId)
-      await loadUploads()
-    } catch (e) { setUploadErr(e.message) }
-    setBusyUpload(null)
-  }
-
-  async function reviewRemoval(id, decision) {
-    if (decision === 'approve' && !window.confirm('Delete this song from the shared catalog for everyone? This removes its fingerprints, saved copies, and recognition history.')) return
-    setBusyReview(id); setAdminErr('')
-    try {
-      await api.reviewRemovalRequest(id, decision)
-      await Promise.all([loadUploads(), loadRemovalRequests(), reload(), refreshMe(), loadHistory()])
-    } catch (e) { setAdminErr(e.message) }
-    setBusyReview(null)
-  }
 
   return (
     <>
@@ -120,29 +91,10 @@ export default function Library() {
         {uploadErr && <p className="error" role="alert">{uploadErr}</p>}
         {uploads === null ? <p className="muted">Loading uploads…</p> : uploads.length === 0
           ? <Empty title="No uploads yet">Songs you add to the shared catalog will appear here.</Empty>
-          : <ul className="card list">{uploads.map(({ song, removal_request_status }) => (
+          : <ul className="card list">{uploads.map(({ song }) => (
             <li key={song.id} className="li static">
               <span className="grow"><strong>{song.title}</strong><small>{song.artist}</small></span>
-              {removal_request_status === 'pending'
-                ? <span className="muted small">Removal pending</span>
-                : <button className="btn ghost sm" disabled={busyUpload === song.id} onClick={() => requestRemoval(song.id)}>
-                  {removal_request_status === 'rejected' ? 'Request removal again' : 'Request removal'}
-                </button>}
             </li>))}</ul>}
-
-        {user.is_admin && <>
-          <h5 className="sect gap">Catalog removal requests</h5>
-          <p className="muted small">Approval removes the song and its fingerprints, saved copies, and history for all users.</p>
-          {adminErr && <p className="error" role="alert">{adminErr}</p>}
-          {removalRequests === null ? <p className="muted">Loading requests…</p> : removalRequests.length === 0
-            ? <p className="muted">No pending removal requests.</p>
-            : <ul className="card list">{removalRequests.map(({ id, song, requested_by }) => (
-              <li key={id} className="li static">
-                <span className="grow"><strong>{song.title}</strong><small>{song.artist} · requested by {requested_by}</small></span>
-                <button className="btn ghost sm" disabled={busyReview === id} onClick={() => reviewRemoval(id, 'reject')}>Reject</button>
-                <button className="btn primary sm" disabled={busyReview === id} onClick={() => reviewRemoval(id, 'approve')}>Approve &amp; delete</button>
-              </li>))}</ul>}
-        </>}
       </div>
     </>
   )
