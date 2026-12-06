@@ -14,9 +14,20 @@ import (
 )
 
 func main() {
-	err := godotenv.Load()
-	if err != nil {
-		log.Println("No .env file found")
+	appEnv := os.Getenv("APP_ENV")
+
+	switch appEnv {
+	case "production":
+		err := godotenv.Load(".env")
+		if err != nil {
+			log.Println("No .env file found; using system environment variables")
+		}
+
+	default:
+		err := godotenv.Load(".env.local")
+		if err != nil {
+			log.Println("No .env.local file found; using system environment variables")
+		}
 	}
 
 	var st metadata.Store
