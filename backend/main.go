@@ -56,5 +56,7 @@ func main() {
 		port = "8080"
 	}
 	log.Printf("Dhvani API on :%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, (&api.Server{Store: st, Secret: secret}).Routes()))
+
+	handler := api.CORSMiddleware((&api.Server{Store: st, Secret: secret}).Routes())
+	log.Fatal(http.ListenAndServe(":"+port, handler))
 }
