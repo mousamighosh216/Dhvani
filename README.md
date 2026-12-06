@@ -23,8 +23,10 @@ docker compose up -d
 export DATABASE_URL='postgres://postgres:postgres@localhost:5432/dhwani?sslmode=disable'
 export JWT_SECRET='<16+ random characters>'     # if unset, a random key is used and sign-ins end on restart
 cd backend && go mod tidy && go run .            # API on :8080  (no DATABASE_URL → in-memory store)
-cd frontend && npm install && npm run dev        # UI on http://localhost:5173 (proxies /api to :8080)
+cd frontend && npm install && npm run dev        # UI on http://localhost:5173 (proxies /api to the local API at :8080)
 ```
+
+Production frontend builds use `frontend/.env.production` for `VITE_API_BASE_URL`; set it in the environment to override the API origin. During development, Vite proxies `/api` to the local Go API at `localhost:8080`.
 
 For an existing database, apply unapplied migrations manually; Docker only runs init scripts when its data volume is first created:
 

@@ -1,4 +1,7 @@
 const KEY = 'dhvani_token'
+const API_BASE_URL = import.meta.env.DEV
+  ? ''
+  : (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
 let token = null
 try { token = localStorage.getItem(KEY) } catch {}
 let onUnauthorized = () => {}
@@ -18,7 +21,7 @@ async function call(path, { method = 'GET', json, form } = {}) {
   if (form) body = form
   let res
   try {
-    res = await fetch('/api/v1' + path, { method, headers, body })
+    res = await fetch(`${API_BASE_URL}/api/v1${path}`, { method, headers, body })
   } catch {
     throw new Error('Cannot reach the server. Is the API running?')
   }
