@@ -216,7 +216,17 @@ func (s *Server) addSong(w http.ResponseWriter, r *http.Request, uid int) {
 		fail(w, 400, "title and artist are required")
 		return
 	}
-	saved, n, err := s.Store.AddSong(r.Context(), uid, song, recognition.Fingerprint(x))
+	fps := recognition.Fingerprint(x)
+	match, err := recognition.MatchFingerprints(r.Context(), s.Store, fps)
+	if err != nil {
+		serverError(w, "could not check for existing song", err)
+		return
+	}
+	if match.Votes >= matcher.MinVotes {
+		fail(w, 409, "this song already exists in the catalog")
+		return
+	}
+	saved, n, err := s.Store.AddSong(r.Context(), uid, song, fps)
 	switch {
 	case errors.Is(err, metadata.ErrDuplicate):
 		fail(w, 409, err.Error())
