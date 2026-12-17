@@ -64,7 +64,6 @@ func main() {
 	cmd := exec.Command(
 		"yt-dlp",
 		"--no-playlist",
-		"--no-warnings",
 		"--js-runtimes", "deno",
 		"--remote-components", "ejs:github",
 		"--dump-single-json",
