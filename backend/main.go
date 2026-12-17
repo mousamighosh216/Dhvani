@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
+	"strings"
 
 	"github.com/joho/godotenv"
 
@@ -50,6 +52,20 @@ func main() {
 		}
 		log.Println("JWT_SECRET not set (needs 16+ chars): using a random key; sign-ins end when the server restarts")
 	}
+
+	for _, name := range []string{"yt-dlp", "deno", "ffmpeg"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			log.Printf("[runtime-check] %s NOT FOUND: %v", name, err)
+			continue
+		}
+		log.Printf("[runtime-check] %s found at %s", name, path)
+	}
+
+	cmd := exec.Command("yt-dlp", "--version")
+	out, err := cmd.CombinedOutput()
+	log.Printf("[runtime-check] yt-dlp version: %s error: %v",
+		strings.TrimSpace(string(out)), err)
 
 	port := os.Getenv("PORT")
 	if port == "" {
