@@ -1,6 +1,6 @@
 # Audio recognition communication flow
 
-This sequence shows what happens after a user uploads an audio clip in Dhwani.
+This sequence shows what happens after a user uploads an audio clip in Dhvani.
 The catalog must already contain fingerprints for a song to be recognized; catalog
 ingestion is a separate flow.
 

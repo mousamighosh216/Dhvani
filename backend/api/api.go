@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"dhwani/recognition"
 	"dhwani/recognition/audio"
 	"dhwani/recognition/matcher"
+	"dhwani/youtube"
 )
 
 const (
@@ -23,8 +25,9 @@ const (
 )
 
 type Server struct {
-	Store  metadata.Store
-	Secret []byte // HS256 key for JWTs
+	Store   metadata.Store
+	Secret  []byte // HS256 key for JWTs
+	YouTube youtube.Downloader
 }
 
 type authedHandler func(w http.ResponseWriter, r *http.Request, userID int)
@@ -201,22 +204,117 @@ func (s *Server) recognize(w http.ResponseWriter, r *http.Request, uid int) {
 }
 
 func (s *Server) addSong(w http.ResponseWriter, r *http.Request, uid int) {
-	x, good := readAudio(w, r)
-	if !good {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	if err := r.ParseMultipartForm(maxUpload); err != nil {
+		fail(w, 400, "invalid upload (max 25 MB)")
 		return
 	}
-	song := metadata.Song{
-		Title:         strings.TrimSpace(r.FormValue("title")),
-		Artist:        strings.TrimSpace(r.FormValue("artist")),
-		Genre:         strings.TrimSpace(r.FormValue("genre")),
-		CoverImageURL: strings.TrimSpace(r.FormValue("cover_image_url")),
-		Duration:      int(math.Ceil(float64(len(x)) / audio.SampleRate)),
+
+	title := strings.TrimSpace(r.FormValue("title"))
+	artist := strings.TrimSpace(r.FormValue("artist"))
+	youtubeURL := strings.TrimSpace(r.FormValue("youtube_url"))
+
+	var x []float32
+	var coverImageURL string
+
+	if youtubeURL != "" {
+		// YouTube takes priority, even if an audio file was also submitted.
+		if err := youtube.ValidateURL(youtubeURL); err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+
+		downloader := s.YouTube
+		if downloader == nil {
+			downloader = youtube.NewDownloader()
+		}
+
+		result, err := downloader.Download(r.Context(), youtubeURL)
+		if err != nil {
+			log.Printf("YouTube import failed: %v", err)
+			fail(w, 502, "could not download audio from YouTube")
+			return
+		}
+		if result.Cleanup != nil {
+			defer result.Cleanup()
+		}
+
+		file, err := os.Open(result.AudioPath)
+		if err != nil {
+			serverError(w, "could not open downloaded audio", err)
+			return
+		}
+
+		x, err = audio.Decode(file)
+		file.Close()
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+
+		// User-supplied values override YouTube metadata.
+		if title == "" {
+			title = result.Title
+		}
+		if artist == "" {
+			artist = result.Uploader
+		}
+		coverImageURL = result.Thumbnail
+
+		// Prefer the canonical URL returned by yt-dlp.
+		if result.WebpageURL != "" {
+			youtubeURL = result.WebpageURL
+		}
+	} else {
+		file, _, err := r.FormFile("audio")
+		if err != nil {
+			fail(w, 400, "provide either an audio file or a YouTube URL")
+			return
+		}
+		defer file.Close()
+
+		x, err = audio.Decode(file)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
 	}
-	if song.Title == "" || song.Artist == "" {
+
+	if len(x) < audio.SampleRate {
+		fail(w, 400, "audio must be at least 1 second")
+		return
+	}
+
+	if title == "" || artist == "" {
 		fail(w, 400, "title and artist are required")
 		return
 	}
-	saved, n, err := s.Store.AddSong(r.Context(), uid, song, recognition.Fingerprint(x))
+
+	if suppliedCover := strings.TrimSpace(r.FormValue("cover_image_url")); suppliedCover != "" {
+		coverImageURL = suppliedCover
+	}
+
+	song := metadata.Song{
+		Title:         title,
+		Artist:        artist,
+		Genre:         strings.TrimSpace(r.FormValue("genre")),
+		CoverImageURL: coverImageURL,
+		YoutubeURL:    youtubeURL,
+		Duration:      int(math.Ceil(float64(len(x)) / audio.SampleRate)),
+	}
+
+	fps := recognition.Fingerprint(x)
+	match, err := recognition.MatchFingerprints(r.Context(), s.Store, fps)
+	if err != nil {
+		serverError(w, "could not check for existing song", err)
+		return
+	}
+	if match.Votes >= matcher.MinVotes {
+		fail(w, 409, "this song already exists in the catalog")
+		return
+	}
+
+	saved, n, err := s.Store.AddSong(r.Context(), uid, song, fps)
 	switch {
 	case errors.Is(err, metadata.ErrDuplicate):
 		fail(w, 409, err.Error())

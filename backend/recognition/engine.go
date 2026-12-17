@@ -26,6 +26,11 @@ func Fingerprint(x []float32) []fingerprint.Fingerprint {
 
 func Recognize(ctx context.Context, st metadata.Store, x []float32) (matcher.Result, int, error) {
 	fps := Fingerprint(x)
+	res, err := MatchFingerprints(ctx, st, fps)
+	return res, len(fps), err
+}
+
+func MatchFingerprints(ctx context.Context, st metadata.Store, fps []fingerprint.Fingerprint) (matcher.Result, error) {
 	seen := map[uint32]bool{}
 	var hashes []uint32
 	for _, f := range fps {
@@ -36,7 +41,7 @@ func Recognize(ctx context.Context, st metadata.Store, x []float32) (matcher.Res
 	}
 	hits, err := st.Lookup(ctx, hashes)
 	if err != nil {
-		return matcher.Result{}, len(fps), err
+		return matcher.Result{}, err
 	}
-	return matcher.Match(fps, hits), len(fps), nil
+	return matcher.Match(fps, hits), nil
 }

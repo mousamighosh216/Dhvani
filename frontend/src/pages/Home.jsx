@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as api from '../api.js'
 import { Cover, Icon, MiniWave, dur, mmss, pct } from '../ui.jsx'
 import { go, useAuth, useLibrary, useUI } from '../store.jsx'
+import YouTubePlayer from './YoutubePlayer.jsx'
 
 /* ---------- hero carousel ---------- */
 function Carousel() {
@@ -118,6 +119,7 @@ function Results({ r, onReset }) {
           <span className="badge gold">{pct(r.confidence)}% Match</span>
         </div>
         <Timeline song={s} offset={r.match_offset_seconds} clip={r.clip_seconds} />
+        <YouTubePlayer url={s.youtube_url} startAt={r.match_offset_seconds} />
         <div className="tm-actions">
           <button className={'btn soft' + (saved ? ' on' : '')} onClick={() => user ? toggleSave(s) : go('/auth?next=/')}><Icon name="heart" size={16} fill={saved} /> {user ? (saved ? 'Saved' : 'Save') : 'Sign in to save'}</button>
           <button className="btn soft" onClick={() => openSong(s)}>View song</button>
@@ -152,14 +154,103 @@ function Identify() {
   const rec = useRef(null)
   const resRef = useRef(null)
   const [drag, setDrag] = useState(false)
+  const tabStream = useRef(null)
+  const [tabStatus, setTabStatus] = useState('')
 
   async function identify(file) {
-    setPhase('working'); setErr(''); setResult(null)
+      setPhase('working'); setErr(''); setResult(null)
+      try {
+        setResult(await api.recognize(file))
+        refreshMe().catch(() => {})
+      } catch (e) { setErr(e.message) }
+      setPhase('idle')
+    }
+
+    async function browserTab() {
+    if (phase === 'recording') {
+      tabStream.current?.stop()
+      return
+    }
+
+    setErr('')
+    setResult(null)
+
+    let stream
+
     try {
-      setResult(await api.recognize(file))
-      refreshMe().catch(() => {})
-    } catch (e) { setErr(e.message) }
-    setPhase('idle')
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+      })
+
+      const audioTracks = stream.getAudioTracks()
+
+      if (!audioTracks.length) {
+        stream.getTracks().forEach(t => t.stop())
+        throw new Error(
+          'No tab audio detected. Select your YouTube tab and enable Share tab audio.'
+        )
+      }
+
+      const mimeType = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+      ].find(type => MediaRecorder.isTypeSupported(type))
+
+      if (!mimeType) {
+        stream.getTracks().forEach(t => t.stop())
+        throw new Error('Audio recording format is not supported.')
+      }
+
+      const audioStream = new MediaStream(audioTracks)
+
+      const recorder = new MediaRecorder(audioStream, { mimeType })
+      const chunks = []
+
+      recorder.ondataavailable = e => {
+        if (e.data.size) chunks.push(e.data)
+      }
+
+      recorder.onstop = () => {
+        clearInterval(tick)
+        stream.getTracks().forEach(t => t.stop())
+        tabStream.current = null
+        setPhase('idle')
+        setTabStatus('')
+
+        if (chunks.length) {
+          identify(
+            new File(chunks, 'browser-tab.webm', { type: mimeType })
+          )
+        }
+      }
+
+      const tick = setInterval(() => {
+        setSecs(s => s + 1)
+      }, 1000)
+
+      const stop = () => {
+        if (recorder.state !== 'inactive') recorder.stop()
+      }
+
+      tabStream.current = { stop, recorder }
+
+      // Stop automatically if the user ends screen/tab sharing.
+      stream.getVideoTracks()[0]?.addEventListener('ended', stop)
+
+      setSecs(0)
+      setPhase('recording')
+      setTabStatus('Listening to browser tab...')
+      recorder.start()
+
+      // Automatically identify after 10 seconds.
+      setTimeout(stop, 10000)
+
+    } catch (e) {
+      stream?.getTracks().forEach(t => t.stop())
+      setPhase('idle')
+      setErr(e.message || 'Unable to capture browser tab audio.')
+    }
   }
 
   async function mic() {
@@ -196,6 +287,15 @@ function Identify() {
         <div className="tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'upload'} className={tab === 'upload' ? 'on' : ''} onClick={() => setTab('upload')} disabled={phase === 'recording'}>Upload</button>
           <button role="tab" aria-selected={tab === 'mic'} className={tab === 'mic' ? 'on' : ''} onClick={() => setTab('mic')} disabled={phase === 'recording'}>Microphone</button>
+          <button
+            role="tab"
+            aria-selected={tab === 'browser'}
+            className={tab === 'browser' ? 'on' : ''}
+            onClick={() => setTab('browser')}
+            disabled={phase === 'recording'}
+          >
+            Browser Tab
+          </button>
         </div>
         <div className="id-body">
           {busy ? (
@@ -206,7 +306,31 @@ function Identify() {
               <button className={'mic' + (phase === 'recording' ? ' live' : '')} onClick={mic} aria-label={phase === 'recording' ? 'Stop and identify' : 'Start listening'}><Icon name="mic" size={40} /></button>
               <p className="strong lbl">{phase === 'recording' ? `Listening… ${secs}s — tap to identify` : 'Tap to identify from microphone'}</p>
             </>
-          ) : (
+          ) : tab === 'browser' ? (
+            <>
+              <p className="muted">
+                Play a song on your browser, then share its browser tab with DHVANI.
+              </p>
+
+              <button
+                className={'mic' + (phase === 'recording' ? ' live' : '')}
+                onClick={browserTab}
+              >
+                <Icon name="mic" size={40} />
+              </button>
+
+              <p className="strong lbl">
+                {phase === 'recording'
+                  ? `Listening... ${secs}s`
+                  : 'Capture music from browser tab'}
+              </p>
+
+              <p className="muted small">
+                Select tab and enable Share tab audio.
+              </p>
+            </>
+          
+          )  : (
             <label className={'drop' + (drag ? ' over' : '')}
               onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
               onDrop={(e) => { e.preventDefault(); setDrag(false); e.dataTransfer.files[0] && identify(e.dataTransfer.files[0]) }}>
