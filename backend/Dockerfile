@@ -32,14 +32,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Install standalone yt-dlp and Deno for the target architecture.
 RUN set -eux; \
     case "$TARGETARCH" in \
-      amd64) YT_DLP_ARCH="linux"; DENO_ARCH="x86_64" ;; \
-      arm64) YT_DLP_ARCH="linux_aarch64"; DENO_ARCH="aarch64" ;; \
+      amd64) YT_DLP_ASSET="yt-dlp_linux"; DENO_ARCH="x86_64" ;; \
+      arm64) YT_DLP_ASSET="yt-dlp_linux_aarch64"; DENO_ARCH="aarch64" ;; \
       *) echo "Unsupported architecture: $TARGETARCH"; exit 1 ;; \
     esac; \
     curl -fsSL \
-      "https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp_${YT_DLP_ARCH}" \
+      "https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/${YT_DLP_ASSET}" \
       -o /usr/local/bin/yt-dlp; \
-    chmod +x /usr/local/bin/yt-dlp; \
+    chmod 0755 /usr/local/bin/yt-dlp; \
     curl -fsSL \
       "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/deno-${DENO_ARCH}-unknown-linux-gnu.zip" \
       -o /tmp/deno.zip; \
