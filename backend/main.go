@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"strings"
 
 	"github.com/joho/godotenv"
 
@@ -62,10 +61,21 @@ func main() {
 		log.Printf("[runtime-check] %s found at %s", name, path)
 	}
 
-	cmd := exec.Command("yt-dlp", "--version")
+	cmd := exec.Command(
+		"yt-dlp",
+		"--no-playlist",
+		"--no-warnings",
+		"--js-runtimes", "deno",
+		"--remote-components", "ejs:github",
+		"--dump-single-json",
+		"--skip-download",
+		"https://www.youtube.com/watch?v=TKEgXmaG_Ds",
+	)
+
 	out, err := cmd.CombinedOutput()
-	log.Printf("[runtime-check] yt-dlp version: %s error: %v",
-		strings.TrimSpace(string(out)), err)
+
+	log.Printf("[youtube-test] error: %v", err)
+	log.Printf("[youtube-test] output: %s", string(out))
 
 	port := os.Getenv("PORT")
 	if port == "" {
