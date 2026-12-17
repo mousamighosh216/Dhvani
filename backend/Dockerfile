@@ -1,27 +1,65 @@
 
-# Stage 1: Build Go application
+# ---------- Build stage ----------
 FROM golang:1.25-bookworm AS builder
 
-WORKDIR /app
+WORKDIR /src
 
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -o dhvani .
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 
-# Stage 2: Production image
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w" -o /out/dhwani .
+
+# ---------- Runtime stage ----------
 FROM debian:bookworm-slim
+
+ARG TARGETARCH=amd64
+ARG YT_DLP_VERSION=2026.12.12
+ARG DENO_VERSION=2.9.9
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    ffmpeg \
+    curl \
+    unzip \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install standalone yt-dlp and Deno for the target architecture.
+RUN set -eux; \
+    case "$TARGETARCH" in \
+      amd64) YT_DLP_ARCH="linux"; DENO_ARCH="x86_64" ;; \
+      arm64) YT_DLP_ARCH="linux_aarch64"; DENO_ARCH="aarch64" ;; \
+      *) echo "Unsupported architecture: $TARGETARCH"; exit 1 ;; \
+    esac; \
+    curl -fsSL \
+      "https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp_${YT_DLP_ARCH}" \
+      -o /usr/local/bin/yt-dlp; \
+    chmod +x /usr/local/bin/yt-dlp; \
+    curl -fsSL \
+      "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/deno-${DENO_ARCH}-unknown-linux-gnu.zip" \
+      -o /tmp/deno.zip; \
+    unzip /tmp/deno.zip -d /tmp/deno; \
+    install -m 0755 /tmp/deno/deno /usr/local/bin/deno; \
+    rm -rf /tmp/deno /tmp/deno.zip
 
 WORKDIR /app
 
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
+COPY --from=builder /out/dhwani /app/dhwani
 
-COPY --from=builder /app/dhvani ./dhvani
+ENV PATH="/usr/local/bin:${PATH}"
+ENV HOME=/tmp
+ENV DENO_DIR=/tmp/deno-cache
+
+RUN useradd --system --uid 10001 --create-home --home-dir /tmp appuser \
+    && chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 8080
 
-CMD ["./dhvani"]
+CMD ["/app/dhwani"]

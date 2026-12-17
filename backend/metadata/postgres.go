@@ -32,13 +32,13 @@ func pgCode(err error, code string) bool {
 }
 
 const (
-	songCols = `s.id, s.title, a.name, COALESCE(s.genre,''), COALESCE(s.cover_image_url,''), s.duration`
+	songCols = `s.id, s.title, a.name, COALESCE(s.genre,''), COALESCE(s.cover_image_url,''),COALESCE(s.youtube_url,''), s.duration`
 	songFrom = ` FROM songs s JOIN artists a ON a.id = s.artist_id`
 )
 
 func scanSong(row pgx.Row, extra ...any) (Song, error) {
 	var s Song
-	err := row.Scan(append(extra, &s.ID, &s.Title, &s.Artist, &s.Genre, &s.CoverImageURL, &s.Duration)...)
+	err := row.Scan(append(extra, &s.ID, &s.Title, &s.Artist, &s.Genre, &s.CoverImageURL, &s.YoutubeURL, &s.Duration)...)
 	return s, err
 }
 
@@ -59,9 +59,9 @@ func (p *Postgres) AddSong(ctx context.Context, userID int, s Song, fps []finger
 		return s, 0, err
 	}
 	err = tx.QueryRow(ctx,
-		`INSERT INTO songs (title, artist_id, genre, cover_image_url, duration, uploaded_by_user_id)
-		 VALUES ($1, $2, NULLIF($3,''), NULLIF($4,''), $5, NULLIF($6, 0)) RETURNING id`,
-		s.Title, artistID, s.Genre, s.CoverImageURL, s.Duration, userID).Scan(&s.ID)
+		`INSERT INTO songs (title, artist_id, genre, cover_image_url,  youtube_url, duration, uploaded_by_user_id)
+		 VALUES ($1, $2, NULLIF($3,''), NULLIF($4,''), NULLIF($5,''), $6, NULLIF($7, 0)) RETURNING id`,
+		s.Title, artistID, s.Genre, s.CoverImageURL, s.YoutubeURL, s.Duration, userID).Scan(&s.ID)
 	if err != nil {
 		if pgCode(err, "23505") {
 			return s, 0, ErrDuplicate
@@ -384,7 +384,7 @@ func (p *Postgres) ListUserUploads(ctx context.Context, userID int) ([]UserUploa
 	for rows.Next() {
 		var item UserUpload
 		if err := rows.Scan(&item.RemovalRequestStatus, &item.Song.ID, &item.Song.Title, &item.Song.Artist,
-			&item.Song.Genre, &item.Song.CoverImageURL, &item.Song.Duration); err != nil {
+			&item.Song.Genre, &item.Song.CoverImageURL, &item.Song.YoutubeURL, &item.Song.Duration); err != nil {
 			return nil, err
 		}
 		out = append(out, item)

@@ -27,6 +27,7 @@ type Song struct {
 	Artist        string `json:"artist"`
 	Genre         string `json:"genre,omitempty"`
 	CoverImageURL string `json:"cover_image_url,omitempty"` // empty → client shows its default
+	YoutubeURL    string `json:"youtube_url,omitempty"`     // empty → no YouTube link available
 	Duration      int    `json:"duration_seconds"`
 }
 

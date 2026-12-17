@@ -33,7 +33,16 @@ async function call(path, { method = 'GET', json, form } = {}) {
 
 const formOf = (fields) => {
   const fd = new FormData()
-  for (const [k, v] of Object.entries(fields)) if (v) fd.append(k, v)
+
+  for (const [k, v] of Object.entries(fields)) {
+    if (v == null || v === '') continue
+
+    // Ignore empty file inputs
+    if (v instanceof File && v.size === 0) continue
+
+    fd.append(k, v)
+  }
+
   return fd
 }
 const qs = (o) => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as api from '../api.js'
 import { Cover, Icon, MiniWave, dur, mmss, pct } from '../ui.jsx'
 import { go, useAuth, useLibrary, useUI } from '../store.jsx'
+import YouTubePlayer from './YoutubePlayer.jsx'
 
 /* ---------- hero carousel ---------- */
 function Carousel() {
@@ -118,6 +119,7 @@ function Results({ r, onReset }) {
           <span className="badge gold">{pct(r.confidence)}% Match</span>
         </div>
         <Timeline song={s} offset={r.match_offset_seconds} clip={r.clip_seconds} />
+        <YouTubePlayer url={s.youtube_url} startAt={r.match_offset_seconds} />
         <div className="tm-actions">
           <button className={'btn soft' + (saved ? ' on' : '')} onClick={() => user ? toggleSave(s) : go('/auth?next=/')}><Icon name="heart" size={16} fill={saved} /> {user ? (saved ? 'Saved' : 'Save') : 'Sign in to save'}</button>
           <button className="btn soft" onClick={() => openSong(s)}>View song</button>
@@ -307,7 +309,7 @@ function Identify() {
           ) : tab === 'browser' ? (
             <>
               <p className="muted">
-                Play a song on YouTube, then share its browser tab with DHVANI.
+                Play a song on your browser, then share its browser tab with DHVANI.
               </p>
 
               <button
@@ -324,7 +326,7 @@ function Identify() {
               </p>
 
               <p className="muted small">
-                Select your YouTube tab and enable Share tab audio.
+                Select tab and enable Share tab audio.
               </p>
             </>
           

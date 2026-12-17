@@ -15,7 +15,7 @@ import (
 const SampleRate = 44100
 
 func Decode(r io.Reader) ([]float32, error) {
-	f, err := os.CreateTemp("", "dhwani-*")
+	f, err := os.CreateTemp("", "dhvani-*")
 	if err != nil {
 		return nil, err
 	}

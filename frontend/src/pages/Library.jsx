@@ -5,38 +5,101 @@ import { Icon } from '../ui.jsx'
 import { useAuth, useLibrary } from '../store.jsx'
 import { SongRow } from './Explore.jsx'
 
+
 export function AddSong({ onAdded }) {
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
+
   async function submit(e) {
     e.preventDefault()
     const form = e.target
-    setBusy(true); setMsg(null)
+    const data = new FormData(form)
+
+    const audio = data.get('audio')
+    const youtubeUrl = data.get('youtube_url')?.trim()
+
+    if ((!audio || !audio.size) && !youtubeUrl) {
+      setMsg({
+        ok: false,
+        text: 'Please upload an audio file or provide a YouTube URL.'
+      })
+      return
+    }
+
+    setBusy(true)
+    setMsg(null)
+
     try {
-      const out = await api.addSong(Object.fromEntries(new FormData(form).entries()))
-      setMsg({ ok: true, text: `Added “${out.song.title}” — ${out.fingerprints} fingerprints stored.` })
+      const out = await api.addSong(Object.fromEntries(data.entries()))
+
+      setMsg({
+        ok: true,
+        text: `Added “${out.song.title}” — ${out.fingerprints} fingerprints stored.`
+      })
+
       form.reset()
       await onAdded?.()
-    } catch (x) { setMsg({ ok: false, text: x.message }) }
-    setBusy(false)
+    } catch (x) {
+      setMsg({ ok: false, text: x.message })
+    } finally {
+      setBusy(false)
+    }
   }
+
   return (
     <form className="card form" onSubmit={submit}>
       <div className="grid2">
         <input name="title" placeholder="Title *" required />
         <input name="artist" placeholder="Artist *" required />
         <input name="genre" placeholder="Genre" />
-        <input name="cover_image_url" placeholder="Cover image URL (optional)" type="url" />
+        <input
+          name="cover_image_url"
+          placeholder="Cover image URL (optional)"
+          type="url"
+        />
       </div>
-      <input name="audio" type="file" accept="audio/*,video/*" required />
+
+      <label>
+        YouTube URL (optional)
+        <input
+          name="youtube_url"
+          type="url"
+          placeholder="https://www.youtube.com/watch?v=..."
+        />
+      </label>
+
+      <label>
+        Audio file (optional)
+        <input
+          name="audio"
+          type="file"
+          accept="audio/*,video/*"
+        />
+      </label>
+
       <div className="between">
-        <small className="muted">The file is fingerprinted and discarded; catalog details and fingerprints are public.</small>
-        <button className="btn primary" disabled={busy}>{busy ? 'Fingerprinting…' : 'Add song'}</button>
+        <small className="muted">
+          Provide an audio file or YouTube URL. Audio is fingerprinted
+          and discarded; catalog details and fingerprints are public.
+        </small>
+
+        <button className="btn primary" disabled={busy}>
+          {busy ? 'Fingerprinting…' : 'Add song'}
+        </button>
       </div>
-      {msg && <p className={msg.ok ? 'teal small' : 'error'} role="status">{msg.text}</p>}
+
+      {msg && (
+        <p
+          className={msg.ok ? 'teal small' : 'error'}
+          role="status"
+        >
+          {msg.text}
+        </p>
+      )}
     </form>
   )
 }
+
 
 export default function Library() {
   const { stats } = useAuth()
