@@ -49,7 +49,7 @@ RUN set -eux; \
 
 WORKDIR /app
 
-COPY --from=builder /out/dhwani /app/dhwani
+COPY --from=builder /out/dhvani /app/dhvani
 
 ENV PATH="/usr/local/bin:${PATH}"
 ENV HOME=/tmp
@@ -62,4 +62,4 @@ USER appuser
 
 EXPOSE 8080
 
-CMD ["/app/dhwani"]
+CMD ["/app/dhvani"]
