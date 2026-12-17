@@ -68,6 +68,7 @@ func (d *DownloaderExec) Download(
 		"--no-download",
 		"--dump-single-json",
 		"--js-runtimes", "deno",
+		"--remote-components", "ejs:github",
 		rawURL,
 	)
 
@@ -114,6 +115,7 @@ func (d *DownloaderExec) Download(
 		"--output", outputTemplate,
 		"--print", "after_move:filepath",
 		"--js-runtimes", "deno",
+		"--remote-components", "ejs:github",
 		rawURL,
 	)
 
