@@ -23,9 +23,7 @@ type DownloadResult struct {
 	Thumbnail  string
 	WebpageURL string
 	AudioPath  string
-
-	// Cleanup removes the temporary download directory.
-	Cleanup func() error
+	Cleanup    func() error
 }
 
 type DownloaderExec struct {
@@ -58,19 +56,22 @@ func (d *DownloaderExec) Download(
 		binary = "yt-dlp"
 	}
 
-	// First retrieve metadata. This also gives us the video ID used
-	// to identify the downloaded file.
-	metaCmd := exec.CommandContext(
-		ctx,
-		binary,
+	commonArgs := []string{
 		"--no-playlist",
 		"--no-warnings",
-		"--no-download",
-		"--dump-single-json",
 		"--js-runtimes", "deno",
 		"--remote-components", "ejs:github",
+	}
+
+	// Extract metadata.
+	metaArgs := append([]string{}, commonArgs...)
+	metaArgs = append(metaArgs,
+		"--dump-single-json",
+		"--skip-download",
 		rawURL,
 	)
+
+	metaCmd := exec.CommandContext(ctx, binary, metaArgs...)
 
 	var metaOut, metaErr strings.Builder
 	metaCmd.Stdout = &metaOut
@@ -80,17 +81,20 @@ func (d *DownloaderExec) Download(
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+
 		return nil, fmt.Errorf(
-			"yt-dlp metadata extraction failed: %s",
+			"yt-dlp metadata extraction failed: exit=%v stderr=%s",
+			err,
 			strings.TrimSpace(metaErr.String()),
 		)
 	}
 
-	var info videoInfo
-	if err := json.Unmarshal([]byte(metaOut.String()), &info); err != nil {
+	var video videoInfo
+	if err := json.Unmarshal([]byte(metaOut.String()), &video); err != nil {
 		return nil, fmt.Errorf("could not parse yt-dlp metadata: %w", err)
 	}
-	if info.ID == "" || info.Title == "" {
+
+	if video.ID == "" || video.Title == "" {
 		return nil, fmt.Errorf("yt-dlp returned incomplete video metadata")
 	}
 
@@ -105,19 +109,16 @@ func (d *DownloaderExec) Download(
 
 	outputTemplate := filepath.Join(tempDir, "%(id)s.%(ext)s")
 
-	downloadCmd := exec.CommandContext(
-		ctx,
-		binary,
-		"--no-playlist",
-		"--no-warnings",
+	downloadArgs := append([]string{}, commonArgs...)
+	downloadArgs = append(downloadArgs,
 		"--no-progress",
 		"--format", "bestaudio/best",
 		"--output", outputTemplate,
 		"--print", "after_move:filepath",
-		"--js-runtimes", "deno",
-		"--remote-components", "ejs:github",
 		rawURL,
 	)
+
+	downloadCmd := exec.CommandContext(ctx, binary, downloadArgs...)
 
 	var downloadOut, downloadErr strings.Builder
 	downloadCmd.Stdout = &downloadOut
@@ -125,17 +126,18 @@ func (d *DownloaderExec) Download(
 
 	if err := downloadCmd.Run(); err != nil {
 		_ = cleanup()
+
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+
 		return nil, fmt.Errorf(
-			"yt-dlp audio download failed: %s",
+			"yt-dlp audio download failed: exit=%v stderr=%s",
+			err,
 			strings.TrimSpace(downloadErr.String()),
 		)
 	}
 
-	// --print after_move:filepath prints the final path after any
-	// post-processing or format conversion.
 	lines := strings.Split(strings.TrimSpace(downloadOut.String()), "\n")
 	if len(lines) == 0 || strings.TrimSpace(lines[len(lines)-1]) == "" {
 		_ = cleanup()
@@ -144,25 +146,26 @@ func (d *DownloaderExec) Download(
 
 	audioPath := strings.TrimSpace(lines[len(lines)-1])
 
-	// Ensure the reported path is inside the temporary directory.
 	rel, err := filepath.Rel(tempDir, audioPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	if err != nil || rel == ".." ||
+		strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		_ = cleanup()
 		return nil, fmt.Errorf("yt-dlp returned an unexpected audio path")
 	}
 
-	if info, err := os.Stat(audioPath); err != nil || !info.Mode().IsRegular() {
+	fileInfo, err := os.Stat(audioPath)
+	if err != nil || !fileInfo.Mode().IsRegular() {
 		_ = cleanup()
 		return nil, fmt.Errorf("downloaded audio file is missing or invalid")
 	}
 
 	return &DownloadResult{
-		ID:         info.ID,
-		Title:      info.Title,
-		Uploader:   info.Uploader,
-		Duration:   info.Duration,
-		Thumbnail:  info.Thumbnail,
-		WebpageURL: info.WebpageURL,
+		ID:         video.ID,
+		Title:      video.Title,
+		Uploader:   video.Uploader,
+		Duration:   video.Duration,
+		Thumbnail:  video.Thumbnail,
+		WebpageURL: video.WebpageURL,
 		AudioPath:  audioPath,
 		Cleanup:    cleanup,
 	}, nil
