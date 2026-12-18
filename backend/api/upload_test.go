@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"math"
 	"math/rand"
@@ -19,7 +20,43 @@ import (
 	"dhwani/recognition"
 	"dhwani/recognition/audio"
 	"dhwani/recognition/matcher"
+	"dhwani/youtube"
 )
+
+type failIfCalledDownloader struct {
+	called bool
+}
+
+func (d *failIfCalledDownloader) Download(context.Context, string) (*youtube.DownloadResult, error) {
+	d.called = true
+	return nil, errors.New("YouTube should not be downloaded")
+}
+
+func TestUploadPrefersAudioOverYouTube(t *testing.T) {
+	ctx := context.Background()
+	store := metadata.NewMemory()
+	user, err := store.CreateUser(ctx, "Uploader", "uploader@example.com", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	downloader := &failIfCalledDownloader{}
+	secret := []byte("a-test-secret-long-enough")
+	server := &Server{Store: store, Secret: secret, YouTube: downloader}
+	body, contentType := uploadSongRequestBodyWithYouTube(t, uploadTestSong())
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/songs", body)
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Authorization", "Bearer "+auth.Sign(secret, user.ID, time.Hour))
+	rec := httptest.NewRecorder()
+	server.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload status = %d, want %d: %s", rec.Code, http.StatusCreated, rec.Body.String())
+	}
+	if downloader.called {
+		t.Fatal("YouTube downloader was called even though an audio file was submitted")
+	}
+}
 
 func TestUploadRejectsSongAlreadyInCatalog(t *testing.T) {
 	ctx := context.Background()
@@ -115,6 +152,30 @@ func uploadSongRequestBody(t *testing.T, samples []float32) (*bytes.Buffer, stri
 		t.Fatal(err)
 	}
 	if err := writer.WriteField("artist", "Uploader"); err != nil {
+		t.Fatal(err)
+	}
+	file, err := writer.CreateFormFile("audio", "song.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestWAV(t, file, samples)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return &body, writer.FormDataContentType()
+}
+
+func uploadSongRequestBodyWithYouTube(t *testing.T, samples []float32) (*bytes.Buffer, string) {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("title", "Audio Priority"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.WriteField("artist", "Uploader"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.WriteField("youtube_url", "https://www.youtube.com/watch?v=test"); err != nil {
 		t.Fatal(err)
 	}
 	file, err := writer.CreateFormFile("audio", "song.wav")

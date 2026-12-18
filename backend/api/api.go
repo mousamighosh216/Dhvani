@@ -215,10 +215,19 @@ func (s *Server) addSong(w http.ResponseWriter, r *http.Request, uid int) {
 	youtubeURL := strings.TrimSpace(r.FormValue("youtube_url"))
 
 	var x []float32
+	var err error
 	var coverImageURL string
 
-	if youtubeURL != "" {
-		// YouTube takes priority, even if an audio file was also submitted.
+	file, _, audioErr := r.FormFile("audio")
+	if audioErr == nil {
+		defer file.Close()
+
+		x, err = audio.Decode(file)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+	} else if youtubeURL != "" {
 		if err := youtube.ValidateURL(youtubeURL); err != nil {
 			fail(w, 400, err.Error())
 			return
@@ -266,18 +275,8 @@ func (s *Server) addSong(w http.ResponseWriter, r *http.Request, uid int) {
 			youtubeURL = result.WebpageURL
 		}
 	} else {
-		file, _, err := r.FormFile("audio")
-		if err != nil {
-			fail(w, 400, "provide either an audio file or a YouTube URL")
-			return
-		}
-		defer file.Close()
-
-		x, err = audio.Decode(file)
-		if err != nil {
-			fail(w, 400, err.Error())
-			return
-		}
+		fail(w, 400, "provide either an audio file or a YouTube URL")
+		return
 	}
 
 	if len(x) < audio.SampleRate {
